@@ -1,12 +1,15 @@
 
 using Microsoft.EntityFrameworkCore;
-
+using Portfolio.Api.ExceptionHandling;
 using Portfolio.Application.Abstractions.Persistence;
 using Portfolio.Application.Features.Projects;
 using Portfolio.Application.Features.Projects.Services;
 
 using Portfolio.Infrastructure.Persistence;
 using Portfolio.Infrastructure.Persistence.Repositories;
+
+using FluentValidation;
+using Portfolio.Application.Features.Projects.Validators;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,9 +31,23 @@ builder.Services.AddScoped<
     IProjectQueryService,
     ProjectQueryService>();
 
+
+builder.Services.AddValidatorsFromAssemblyContaining<
+    CreateProjectRequestValidator>();
+
+builder.Services.AddProblemDetails();
+
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
 var app = builder.Build();
 
-app.UseHttpsRedirection();
+app.UseExceptionHandler();
+
+if (!app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHttpsRedirection();
+}
+
 
 app.UseAuthorization();
 

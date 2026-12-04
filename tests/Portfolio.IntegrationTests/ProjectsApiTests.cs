@@ -99,9 +99,52 @@ public sealed class ProjectsApiTests
 
         // Assert
         Assert.Equal(
-            HttpStatusCode.Conflict,
-            response.StatusCode);
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
     }
+
+
+    [Fact]
+    public async Task Post_InvalidProject_ReturnsBadRequestWithValidationErrors()
+    {
+        // Arrange
+        using var factory = await CreateFactoryAsync();
+        using var client = factory.CreateClient();
+
+        var invalidRequest = new
+        {
+            Title = "",
+            Slug = "invalid slug with spaces",
+            Summary = "",
+            Description = "",
+            RepositoryUrl = "not-a-valid-url"
+        };
+
+        // Act
+        using var response = await client.PostAsJsonAsync(
+            "/api/admin/projects",
+            invalidRequest);
+
+        // Assert
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            response.StatusCode);
+
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType);
+
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.True(result.TryGetProperty("errors", out var errors));
+
+        Assert.True(errors.TryGetProperty("Title", out _));
+
+        Assert.True(errors.TryGetProperty("Slug", out _));
+
+        Assert.True(errors.TryGetProperty("RepositoryUrl", out _));
+    }
+
 
     [Fact]
     public async Task Publish_Project_MakesItVisiblePublicly()

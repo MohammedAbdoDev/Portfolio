@@ -1,4 +1,7 @@
+
+using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
+
 using Portfolio.Application.Exceptions;
 using Portfolio.Application.Features.Projects;
 
@@ -10,11 +13,21 @@ public sealed class AdminProjectsController : ControllerBase
 {
     private readonly ProjectService _projectService;
 
-    public AdminProjectsController(ProjectService projectService)
+    private readonly IValidator<CreateProjectRequest> _createValidator;
+
+    private readonly IValidator<UpdateProjectRequest> _updateValidator;
+
+    public AdminProjectsController(
+        ProjectService projectService,
+        IValidator<CreateProjectRequest> createValidator,
+        IValidator<UpdateProjectRequest> updateValidator)
     {
         _projectService = projectService;
+        _createValidator = createValidator;
+        _updateValidator = updateValidator;
     }
 
+    // GET: api/admin/projects
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ProjectResponse>>> GetAll(
         CancellationToken cancellationToken)
@@ -25,36 +38,11 @@ public sealed class AdminProjectsController : ControllerBase
         return Ok(projects);
     }
 
-    [HttpPost]
-    public async Task<ActionResult<ProjectResponse>> Create(
-        CreateProjectRequest request,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var project = await _projectService.CreateAsync(
-                request,
-                cancellationToken);
-
-            return CreatedAtRoute(
-                "GetAdminProjectById",
-                new { id = project.Id },
-                project);
-        }
-        catch (ProjectSlugAlreadyExistsException ex)
-        {
-            return Conflict(new { message = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
-    }
-
+    // GET: api/admin/projects/{id}
     [HttpGet("{id:guid}", Name = "GetAdminProjectById")]
     public async Task<ActionResult<ProjectResponse>> GetById(
-    Guid id,
-    CancellationToken cancellationToken)
+        Guid id,
+        CancellationToken cancellationToken)
     {
         var project = await _projectService.GetByIdAsync(
             id,
@@ -66,37 +54,73 @@ public sealed class AdminProjectsController : ControllerBase
         return Ok(project);
     }
 
+    // POST: api/admin/projects
+    [HttpPost]
+    public async Task<ActionResult<ProjectResponse>> Create(
+        CreateProjectRequest request,
+        CancellationToken cancellationToken)
+    {
+        var validationResult = await _createValidator.ValidateAsync(
+            request,
+            cancellationToken);
 
+        if (!validationResult.IsValid)
+        {
+            var errors = validationResult.Errors
+                .GroupBy(x => x.PropertyName)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(x => x.ErrorMessage).ToArray());
+
+            return ValidationProblem(
+                new ValidationProblemDetails(errors));
+        }
+
+        var project = await _projectService.CreateAsync(
+            request,
+            cancellationToken);
+
+        return CreatedAtRoute(
+            "GetAdminProjectById",
+            new { id = project.Id },
+            project);
+    }
+
+    // PUT: api/admin/projects/{id}
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<ProjectResponse>> Update(
         Guid id,
         UpdateProjectRequest request,
         CancellationToken cancellationToken)
     {
-        try
-        {
-            var project = await _projectService.UpdateAsync(
-                id,
-                request,
-                cancellationToken);
+        var validationResult = await _updateValidator.ValidateAsync(
+            request,
+            cancellationToken);
 
-            if (project is null)
-                return NotFound();
+        if (!validationResult.IsValid)
+        {
+            var errors = validationResult.Errors
+                .GroupBy(x => x.PropertyName)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(x => x.ErrorMessage).ToArray());
 
-            return Ok(project);
+            return ValidationProblem(
+                new ValidationProblemDetails(errors));
         }
-        catch (ProjectSlugAlreadyExistsException ex)
-        {
-            return Conflict(new { message = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return BadRequest(new { message = ex.Message });
-        }
+
+        var project = await _projectService.UpdateAsync(
+            id,
+            request,
+            cancellationToken);
+
+        if (project is null)
+            return NotFound();
+
+        return Ok(project);
     }
 
-
-
+    // DELETE: api/admin/projects/{id}
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(
         Guid id,
@@ -112,8 +136,7 @@ public sealed class AdminProjectsController : ControllerBase
         return NoContent();
     }
 
-
-
+    // POST: api/admin/projects/{id}/publish
     [HttpPost("{id:guid}/publish")]
     public async Task<ActionResult<ProjectResponse>> Publish(
         Guid id,
@@ -124,9 +147,7 @@ public sealed class AdminProjectsController : ControllerBase
             cancellationToken);
 
         if (project is null)
-        {
             return NotFound();
-        }
 
         return Ok(project);
     }
