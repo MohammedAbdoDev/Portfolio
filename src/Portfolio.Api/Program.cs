@@ -1,12 +1,34 @@
+
+using Microsoft.EntityFrameworkCore;
+
+using Portfolio.Application.Abstractions.Persistence;
+using Portfolio.Application.Features.Projects;
+using Portfolio.Application.Features.Projects.Services;
+
+using Portfolio.Infrastructure.Persistence;
+using Portfolio.Infrastructure.Persistence.Repositories;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-
+// Controllers
 builder.Services.AddControllers();
 
-var app = builder.Build();
+// Database
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString("DefaultConnection")));
 
-// Configure the HTTP request pipeline.
+// Repositories
+builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
+
+// Application Services
+builder.Services.AddScoped<ProjectService>();
+
+builder.Services.AddScoped<
+    IProjectQueryService,
+    ProjectQueryService>();
+
+var app = builder.Build();
 
 app.UseHttpsRedirection();
 
