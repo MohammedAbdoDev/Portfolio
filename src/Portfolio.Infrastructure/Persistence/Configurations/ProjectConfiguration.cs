@@ -31,7 +31,6 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
             .IsRequired();
 
         builder.Property(p => p.Description)
-            .HasColumnType("nvarchar(max)")
             .IsRequired();
 
         // Optional URLs and Images
@@ -59,15 +58,12 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
             .IsRequired();
 
         // Date Properties
-        builder.Property(p => p.PublishedAtUtc)
-            .HasColumnType("datetimeoffset(7)");
+        builder.Property(p => p.PublishedAtUtc);
 
         builder.Property(p => p.CreatedAtUtc)
-            .HasColumnType("datetimeoffset(7)")
             .IsRequired();
 
         builder.Property(p => p.UpdatedAtUtc)
-            .HasColumnType("datetimeoffset(7)")
             .IsRequired();
 
         // Unique Slug
