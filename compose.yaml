@@ -1,0 +1,113 @@
+
+name: portfolio
+
+x-portfolio-image: &portfolio-image
+  image: ghcr.io/mohammedabdodev/portfolio:latest
+  pull_policy: always
+
+services:
+
+  # ===================================================
+  # SQL Server 2025 Express
+  # ===================================================
+
+  db:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+
+    container_name: portfolio-db
+
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Express"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in .env}
+
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+
+    # Local development access only.
+    ports:
+      - "127.0.0.1:1433:1433"
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -C -Q "SELECT 1" -b
+
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
+    restart: unless-stopped
+
+
+  # ===================================================
+  # Apply EF Core Migrations Once
+  # ===================================================
+
+  migrate:
+    <<: *portfolio-image
+
+    container_name: portfolio-migrate
+
+    entrypoint:
+      - /app/efbundle
+
+    command:
+      - --connection
+      - "Server=db,1433;Database=PortfolioDb;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=True;TrustServerCertificate=True;MultipleActiveResultSets=True"
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      DOTNET_ENVIRONMENT: Production
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+    restart: "no"
+
+
+  # ===================================================
+  # Portfolio API
+  # ===================================================
+
+  api:
+    <<: *portfolio-image
+
+    container_name: portfolio-api
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      DOTNET_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+
+      ConnectionStrings__DefaultConnection: "Server=db,1433;Database=PortfolioDb;User Id=sa;Password=${MSSQL_SA_PASSWORD};Encrypt=True;TrustServerCertificate=True;MultipleActiveResultSets=True"
+
+      Jwt__Issuer: ${JWT_ISSUER:?Set JWT_ISSUER in .env}
+      Jwt__Audience: ${JWT_AUDIENCE:?Set JWT_AUDIENCE in .env}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+
+      Jwt__AccessTokenMinutes: "10"
+      Jwt__RefreshTokenDays: "7"
+
+      Cors__AllowedOrigins__0: ${CORS_ALLOWED_ORIGIN:-http://localhost:5173}
+
+      DataProtection__KeysPath: /var/lib/portfolio/data-protection-keys
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    volumes:
+      - data-protection-keys:/var/lib/portfolio/data-protection-keys
+
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+    restart: unless-stopped
+
+
+volumes:
+  sqlserver-data:
+  data-protection-keys:

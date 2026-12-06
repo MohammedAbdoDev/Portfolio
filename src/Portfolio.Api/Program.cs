@@ -6,6 +6,7 @@ using Portfolio.Application.Features.Projects.Services;
 using Portfolio.Application.Features.Projects.Validators;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.AspNetCore.DataProtection;
 
 using Portfolio.Api.ExceptionHandling;
 using Portfolio.Api.Security;
@@ -111,7 +112,17 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 // Data Protection
 // =====================================================
 
-builder.Services.AddDataProtection();
+var dataProtectionBuilder = builder.Services
+    .AddDataProtection()
+    .SetApplicationName("Portfolio.Api");
+
+var keysPath = builder.Configuration["DataProtection:KeysPath"];
+
+if (!string.IsNullOrWhiteSpace(keysPath))
+{
+    dataProtectionBuilder.PersistKeysToFileSystem(
+        new System.IO.DirectoryInfo(keysPath));
+}
 
 // =====================================================
 // ASP.NET Core Identity

@@ -1,21 +1,38 @@
+
+# Git
 .git
 .gitignore
 
+# IDE
 .vs
 .vscode
+.idea
 
+# Build artifacts
 **/bin
 **/obj
 **/TestResults
 **/coverage
 
+# User-specific files
 *.user
 *.suo
 
+# Environment and secrets
 .env
+.env.*
 **/.env
+**/.env.*
 
+# Development configuration
+**/appsettings.Development.json
+
+# Certificates and private keys
+*.pfx
+*.p12
+*.key
+
+# Local Docker files
 Dockerfile.local
 docker-compose.override.yaml
-
 *.log
