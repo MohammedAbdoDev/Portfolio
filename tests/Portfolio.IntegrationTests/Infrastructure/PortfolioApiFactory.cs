@@ -1,6 +1,7 @@
 
 using System.Data.Common;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
@@ -16,10 +17,39 @@ namespace Portfolio.IntegrationTests.Infrastructure;
 public sealed class PortfolioApiFactory
     : WebApplicationFactory<Program>
 {
+    private string? _sqliteConnectionString;
+
     protected override void ConfigureWebHost(
         IWebHostBuilder builder)
     {
+        base.ConfigureWebHost(builder);
+
         builder.UseEnvironment("Testing");
+
+        // A unique shared in-memory database per factory.
+        var databaseName = $"PortfolioTests_{Guid.NewGuid():N}";
+
+        _sqliteConnectionString =
+            $"Data Source={databaseName};Mode=Memory;Cache=Shared";
+
+        var testKey = Convert.ToBase64String(
+            Enumerable.Range(1, 64)
+                .Select(value => (byte)value)
+                .ToArray());
+
+        var testSettings = new Dictionary<string, string?>
+        {
+            ["Jwt:Issuer"] = "Portfolio.IntegrationTests",
+            ["Jwt:Audience"] = "Portfolio.IntegrationTests",
+            ["Jwt:SigningKey"] = testKey,
+            ["Jwt:AccessTokenMinutes"] = "10",
+            ["Jwt:RefreshTokenDays"] = "7"
+        };
+
+        builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            configuration.AddInMemoryCollection(testSettings);
+        });
 
         builder.ConfigureServices(services =>
         {
@@ -35,32 +65,34 @@ public sealed class PortfolioApiFactory
             }
 
             services.RemoveAll<DbConnection>();
+            services.RemoveAll<SqliteConnection>();
 
-            // Create an in-memory SQLite connection.
-            services.AddSingleton<DbConnection>(_ =>
+            // Keep one connection open to preserve the
+            // lifetime of the shared in-memory database.
+            services.AddSingleton<SqliteConnection>(_ =>
             {
                 var connection = new SqliteConnection(
-                    "Data Source=:memory:");
+                    _sqliteConnectionString!);
 
                 connection.Open();
 
                 return connection;
             });
 
-            // Register ApplicationDbContext with SQLite.
+            // Each DbContext gets its own SQLite connection.
             services.AddDbContext<ApplicationDbContext>(
-                (serviceProvider, options) =>
+                options =>
                 {
-                    var connection =
-                        serviceProvider.GetRequiredService<DbConnection>();
-
-                    options.UseSqlite(connection);
+                    options.UseSqlite(_sqliteConnectionString!);
                 });
         });
     }
 
     public async Task InitializeDatabaseAsync()
     {
+        // Initialize and retain the anchor connection.
+        _ = Services.GetRequiredService<SqliteConnection>();
+
         using var scope = Services.CreateScope();
 
         var context = scope.ServiceProvider

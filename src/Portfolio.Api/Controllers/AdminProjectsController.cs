@@ -4,11 +4,14 @@ using Microsoft.AspNetCore.Mvc;
 
 using Portfolio.Application.Exceptions;
 using Portfolio.Application.Features.Projects;
+using Microsoft.AspNetCore.Authorization;
+using Portfolio.Infrastructure.Identity;
 
 namespace Portfolio.Api.Controllers;
 
 [ApiController]
 [Route("api/admin/projects")]
+[Authorize(Roles = IdentitySeeder.AdminRole)]
 public sealed class AdminProjectsController : ControllerBase
 {
     private readonly ProjectService _projectService;

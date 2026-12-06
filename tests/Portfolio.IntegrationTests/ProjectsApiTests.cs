@@ -2,7 +2,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 
+using Portfolio.Infrastructure.Identity;
 using Portfolio.IntegrationTests.Infrastructure;
 
 namespace Portfolio.IntegrationTests;
@@ -45,12 +50,97 @@ public sealed class ProjectsApiTests
         return result.GetProperty("id").GetGuid();
     }
 
+
+    private const string TestPassword = "IntegrationAdmin123!";
+
+    private static async Task<HttpClient> CreateAuthenticatedClientAsync(
+        PortfolioApiFactory factory,
+        string role = IdentitySeeder.AdminRole)
+    {
+        const string email = "admin-tests@example.com";
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var services = scope.ServiceProvider;
+
+            var roleManager = services
+                .GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+
+            var userManager = services
+                .GetRequiredService<UserManager<ApplicationUser>>();
+
+            if (!await roleManager.RoleExistsAsync(role))
+            {
+                var roleResult = await roleManager.CreateAsync(
+                    new IdentityRole<Guid>(role));
+
+                Assert.True(
+                    roleResult.Succeeded,
+                    string.Join("; ", roleResult.Errors.Select(x => x.Description)));
+            }
+
+            var user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                EmailConfirmed = true
+            };
+
+            var createResult = await userManager.CreateAsync(
+                user,
+                TestPassword);
+
+            Assert.True(
+                createResult.Succeeded,
+                string.Join("; ", createResult.Errors.Select(x => x.Description)));
+
+            var roleResultForUser = await userManager.AddToRoleAsync(
+                user,
+                role);
+
+            Assert.True(roleResultForUser.Succeeded);
+        }
+
+        var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                HandleCookies = true
+            });
+
+        var loginResponse = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new
+            {
+                Email = email,
+                Password = TestPassword
+            });
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            loginResponse.StatusCode);
+
+        var loginResult = await loginResponse.Content
+            .ReadFromJsonAsync<JsonElement>();
+
+        var accessToken = loginResult
+            .GetProperty("accessToken")
+            .GetString();
+
+        Assert.False(string.IsNullOrWhiteSpace(accessToken));
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", accessToken);
+
+        return client;
+    }
+
+
     [Fact]
     public async Task Post_Project_ReturnsCreated_AndPersistsProject()
     {
         // Arrange
         using var factory = await CreateFactoryAsync();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClientAsync(factory);
 
         // Act
         var projectId = await CreateProjectAsync(
@@ -79,7 +169,7 @@ public sealed class ProjectsApiTests
     {
         // Arrange
         using var factory = await CreateFactoryAsync();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClientAsync(factory);
 
         await CreateProjectAsync(client, "duplicate-project");
 
@@ -109,7 +199,7 @@ public sealed class ProjectsApiTests
     {
         // Arrange
         using var factory = await CreateFactoryAsync();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClientAsync(factory);
 
         var invalidRequest = new
         {
@@ -151,7 +241,7 @@ public sealed class ProjectsApiTests
     {
         // Arrange
         using var factory = await CreateFactoryAsync();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClientAsync(factory);
 
         var projectId = await CreateProjectAsync(
             client,
@@ -186,7 +276,7 @@ public sealed class ProjectsApiTests
     {
         // Arrange
         using var factory = await CreateFactoryAsync();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClientAsync(factory);
 
         var projectId = await CreateProjectAsync(
             client,
@@ -240,12 +330,202 @@ public sealed class ProjectsApiTests
         Assert.True(result.GetProperty("isFeatured").GetBoolean());
     }
 
+
+    [Fact]
+    public async Task AdminEndpoint_WithoutToken_ReturnsUnauthorized()
+    {
+        // Arrange
+        using var factory = await CreateFactoryAsync();
+        using var client = factory.CreateClient();
+
+        // Act
+        using var response = await client.GetAsync(
+            "/api/admin/projects");
+
+        // Assert
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AdminEndpoint_WithNonAdminRole_ReturnsForbidden()
+    {
+        // Arrange
+        using var factory = await CreateFactoryAsync();
+
+        using var client = await CreateAuthenticatedClientAsync(
+            factory,
+            role: "Editor");
+
+        // Act
+        using var response = await client.GetAsync(
+            "/api/admin/projects");
+
+        // Assert
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            response.StatusCode);
+    }
+
+
+
+    [Fact]
+    public async Task Refresh_RotatesToken_AndLogoutRevokesSession()
+    {
+        // Arrange
+        using var factory = await CreateFactoryAsync();
+
+        using var client = await CreateAuthenticatedClientAsync(factory);
+
+        var firstAccessToken =
+            client.DefaultRequestHeaders.Authorization!.Parameter;
+
+        // Act 1: Refresh
+        using var refreshResponse = await client.PostAsync(
+            "/api/auth/refresh",
+            content: null);
+
+        // Assert 1
+        Assert.Equal(
+            HttpStatusCode.OK,
+            refreshResponse.StatusCode);
+
+        var refreshResult = await refreshResponse.Content
+            .ReadFromJsonAsync<JsonElement>();
+
+        var secondAccessToken = refreshResult
+            .GetProperty("accessToken")
+            .GetString();
+
+        Assert.False(
+            string.IsNullOrWhiteSpace(secondAccessToken));
+
+        Assert.NotEqual(firstAccessToken, secondAccessToken);
+
+        // Act 2: Logout
+        using var logoutResponse = await client.PostAsync(
+            "/api/auth/logout",
+            content: null);
+
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            logoutResponse.StatusCode);
+
+        // Act 3: Attempt refresh after logout
+        using var secondRefreshResponse = await client.PostAsync(
+            "/api/auth/refresh",
+            content: null);
+
+        // Assert 3
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            secondRefreshResponse.StatusCode);
+    }
+
+
+
+    [Fact]
+    public async Task Login_WithValidAdminCredentials_ReturnsAccessToken()
+    {
+        // Arrange
+        using var factory = await CreateFactoryAsync();
+
+        using var scope = factory.Services.CreateScope();
+
+        var roleManager = scope.ServiceProvider
+            .GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+
+        var userManager = scope.ServiceProvider
+            .GetRequiredService<UserManager<ApplicationUser>>();
+
+        var email = "login-admin@example.com";
+
+        var role = IdentitySeeder.AdminRole;
+
+        var roleResult = await roleManager.CreateAsync(
+            new IdentityRole<Guid>(role));
+
+        Assert.True(roleResult.Succeeded);
+
+        var user = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            EmailConfirmed = true
+        };
+
+        var createResult = await userManager.CreateAsync(
+            user,
+            TestPassword);
+
+        Assert.True(createResult.Succeeded);
+
+        var addRoleResult = await userManager.AddToRoleAsync(user, role);
+
+        Assert.True(addRoleResult.Succeeded);
+
+        using var client = factory.CreateClient();
+
+        // Act
+        using var response = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new
+            {
+                Email = email,
+                Password = TestPassword
+            });
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync();
+
+            throw new Exception(
+                $"Login failed. Status: {response.StatusCode}. Body: {errorBody}");
+        }
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var result = await response.Content
+            .ReadFromJsonAsync<JsonElement>();
+
+        Assert.False(string.IsNullOrWhiteSpace(
+            result.GetProperty("accessToken").GetString()));
+
+        Assert.True(result.TryGetProperty("roles", out var roles));
+
+        Assert.Contains(
+            "Admin",
+            roles.EnumerateArray().Select(x => x.GetString()));
+    }
+
+    [Fact]
+    public async Task Login_WithInvalidCredentials_ReturnsUnauthorized()
+    {
+        using var factory = await CreateFactoryAsync();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new
+            {
+                Email = "unknown@example.com",
+                Password = "WrongPassword123!"
+            });
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            response.StatusCode);
+    }
+
+
     [Fact]
     public async Task Delete_Project_RemovesIt()
     {
         // Arrange
         using var factory = await CreateFactoryAsync();
-        using var client = factory.CreateClient();
+        using var client = await CreateAuthenticatedClientAsync(factory);
 
         var projectId = await CreateProjectAsync(
             client,

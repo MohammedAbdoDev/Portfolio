@@ -3,8 +3,13 @@
 ##
 ## Get latest from `dotnet new gitignore`
 
-# dotenv files
+
+# Environment and secrets
 .env
+.env.*
+!.env.example
+
+
 
 # User-specific files
 *.rsuser
