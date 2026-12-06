@@ -21,12 +21,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup .NET 10
+      - name: Setup .nET 10
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
 
-      - name: Display .NET version
+      - name: Display .nET version
         run: dotnet --version
 
       - name: Restore dependencies
@@ -37,3 +37,4 @@ jobs:
 
       - name: Run tests
         run: dotnet test Portfolio.sln --configuration Release --no-build --logger "console;verbosity=normal"
+
