@@ -9,10 +9,13 @@ public class ApplicationDbContextFactory
 {
     public ApplicationDbContext CreateDbContext(string[] args)
     {
-        var apiDirectory = FindApiDirectory();
+        // Locate the API project when running EF Core tools locally.
+        // Inside Docker, fall back to the current working directory.
+        var configurationDirectory =
+            FindApiDirectory() ?? Directory.GetCurrentDirectory();
 
         var configuration = new ConfigurationBuilder()
-            .SetBasePath(apiDirectory)
+            .SetBasePath(configurationDirectory)
             .AddJsonFile("appsettings.json", optional: true)
             .AddJsonFile("appsettings.Development.json", optional: true)
             .AddEnvironmentVariables()
@@ -34,7 +37,7 @@ public class ApplicationDbContextFactory
         return new ApplicationDbContext(options);
     }
 
-    private static string FindApiDirectory()
+    private static string? FindApiDirectory()
     {
         var directory = new DirectoryInfo(Directory.GetCurrentDirectory());
 
@@ -51,7 +54,7 @@ public class ApplicationDbContextFactory
             directory = directory.Parent;
         }
 
-        throw new DirectoryNotFoundException(
-            "Could not locate src/Portfolio.Api directory.");
+        // API directory is not available, e.g. inside the Docker runtime.
+        return null;
     }
 }
