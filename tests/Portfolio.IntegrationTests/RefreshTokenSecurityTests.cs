@@ -67,13 +67,19 @@ public sealed class RefreshTokenSecurityTests
     // =====================================================
 
     private static HttpClient CreateDeviceClient(
-        PortfolioApiFactory factory)
+    PortfolioApiFactory factory)
     {
-        return factory.CreateClient(
+        var client = factory.CreateClient(
             new WebApplicationFactoryClientOptions
             {
                 HandleCookies = false
             });
+
+        client.DefaultRequestHeaders.Add(
+            "Origin",
+            "http://localhost:5173");
+
+        return client;
     }
 
     // =====================================================
@@ -445,6 +451,188 @@ public sealed class RefreshTokenSecurityTests
         Assert.Equal(
             "application/problem+json",
             response.Content.Headers.ContentType?.MediaType);
+    }
+
+
+    [Fact]
+    public async Task Login_WithTrustedOrigin_IsNotRejectedByCsrf()
+    {
+        using var factory = await CreateFactoryAsync();
+        using var client = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            "/api/auth/login");
+
+        request.Headers.TryAddWithoutValidation(
+            "Origin",
+            "http://localhost:5173");
+
+        request.Content = JsonContent.Create(new
+        {
+            Email = "unknown@example.com",
+            Password = "WrongPassword123!"
+        });
+
+        using var response = await client.SendAsync(request);
+
+        // 401 means the request passed CSRF validation
+        // and reached the login endpoint.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_WithTrustedRefererAndNoOrigin_IsNotRejectedByCsrf()
+    {
+        using var factory = await CreateFactoryAsync();
+        using var client = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            "/api/auth/login");
+
+        request.Headers.Referrer =
+            new Uri("http://localhost:5173/login");
+
+        request.Content = JsonContent.Create(new
+        {
+            Email = "unknown@example.com",
+            Password = "WrongPassword123!"
+        });
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_WithoutOriginAndReferer_ReturnsForbidden()
+    {
+        using var factory = await CreateFactoryAsync();
+        using var client = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            "/api/auth/login");
+
+        request.Content = JsonContent.Create(new
+        {
+            Email = "unknown@example.com",
+            Password = "WrongPassword123!"
+        });
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_WithUntrustedOriginAndTrustedReferer_ReturnsForbidden()
+    {
+        using var factory = await CreateFactoryAsync();
+        using var client = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            "/api/auth/login");
+
+        request.Headers.TryAddWithoutValidation(
+            "Origin",
+            "https://attacker.example");
+
+        request.Headers.Referrer =
+            new Uri("http://localhost:5173/login");
+
+        request.Content = JsonContent.Create(new
+        {
+            Email = "unknown@example.com",
+            Password = "WrongPassword123!"
+        });
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+
+    [Fact]
+    public async Task Refresh_WithoutOriginAndReferer_ReturnsForbidden()
+    {
+        // Arrange
+        using var factory = await CreateFactoryAsync();
+
+        await CreateUserAsync(factory);
+
+        using var trustedClient = CreateDeviceClient(factory);
+
+        using var untrustedClient = factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                HandleCookies = false
+            });
+
+        var refreshCookie =
+            await LoginAndGetRefreshCookieAsync(trustedClient);
+
+        // Act: Send refresh without Origin or Referer.
+        using var rejectedResponse = await SendRefreshAsync(
+            untrustedClient,
+            refreshCookie);
+
+        // Assert: CSRF middleware must reject the request.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            rejectedResponse.StatusCode);
+
+        // The token must remain valid because the request
+        // was rejected before reaching the refresh endpoint.
+        using var validRefreshResponse = await SendRefreshAsync(
+            trustedClient,
+            refreshCookie);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            validRefreshResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_WithoutOriginAndReferer_ReturnsForbidden()
+    {
+        // Arrange
+        using var factory = await CreateFactoryAsync();
+
+        await CreateUserAsync(factory);
+
+        using var trustedClient = CreateDeviceClient(factory);
+
+        using var untrustedClient = factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                HandleCookies = false
+            });
+
+        var refreshCookie =
+            await LoginAndGetRefreshCookieAsync(trustedClient);
+
+        // Act: Send logout without Origin or Referer.
+        using var rejectedResponse = await SendLogoutAsync(
+            untrustedClient,
+            refreshCookie);
+
+        // Assert: CSRF middleware must reject the request.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            rejectedResponse.StatusCode);
+
+        // The session must remain valid because logout
+        // was rejected before reaching the logout endpoint.
+        using var validRefreshResponse = await SendRefreshAsync(
+            trustedClient,
+            refreshCookie);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            validRefreshResponse.StatusCode);
     }
 
 

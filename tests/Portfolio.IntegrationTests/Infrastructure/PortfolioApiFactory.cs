@@ -38,14 +38,15 @@ public sealed class PortfolioApiFactory
                 .ToArray());
 
         var testSettings = new Dictionary<string, string?>
-        {
-            ["Jwt:Issuer"] = "Portfolio.IntegrationTests",
-            ["Jwt:Audience"] = "Portfolio.IntegrationTests",
-            ["Jwt:SigningKey"] = testKey,
-            ["Jwt:AccessTokenMinutes"] = "10",
-            ["Jwt:RefreshTokenDays"] = "7"
-        };
+	{
+	    ["Jwt:Issuer"] = "Portfolio.IntegrationTests",
+	    ["Jwt:Audience"] = "Portfolio.IntegrationTests",
+	    ["Jwt:SigningKey"] = testKey,
+	    ["Jwt:AccessTokenMinutes"] = "10",
+	    ["Jwt:RefreshTokenDays"] = "7",
 
+	    ["Cors:AllowedOrigins:0"] = "http://localhost:5173"
+	};
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
             configuration.AddInMemoryCollection(testSettings);

@@ -58,6 +58,10 @@ public sealed class SqlServerRefreshConcurrencyTests
                 HandleCookies = false
             });
 
+        client.DefaultRequestHeaders.Add(
+            "Origin",
+            "http://localhost:5173");
+
         // Login
         using var loginResponse = await client.PostAsJsonAsync(
             "/api/auth/login",

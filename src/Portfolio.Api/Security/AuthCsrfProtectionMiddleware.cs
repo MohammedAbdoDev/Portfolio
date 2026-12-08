@@ -19,12 +19,16 @@ public sealed class AuthCsrfProtectionMiddleware
         _next = next;
         _logger = logger;
 
-        _allowedOrigins = configuration
+        var configuredOrigins = configuration
             .GetSection("Cors:AllowedOrigins")
             .Get<string[]>()
-            ?.ToHashSet(StringComparer.OrdinalIgnoreCase)
-            ?? new HashSet<string>(
-                StringComparer.OrdinalIgnoreCase);
+            ?? Array.Empty<string>();
+
+        _allowedOrigins = configuredOrigins
+            .Select(TryGetOrigin)
+            .Where(origin => origin is not null)
+            .Select(origin => origin!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     public async Task InvokeAsync(HttpContext context)
@@ -37,43 +41,50 @@ public sealed class AuthCsrfProtectionMiddleware
         }
 
         var origin = context.Request.Headers.Origin.ToString();
+        var referer = context.Request.Headers.Referer.ToString();
 
         var fetchSite = context.Request.Headers["Sec-Fetch-Site"]
             .ToString();
 
-        var apiOrigin =
-            $"{context.Request.Scheme}://{context.Request.Host}";
+        var apiOrigin = TryGetOrigin(
+            $"{context.Request.Scheme}://{context.Request.Host}");
 
-        var hasOrigin =
-            !string.IsNullOrWhiteSpace(origin);
+        var trustedOrigins = new HashSet<string>(
+            _allowedOrigins,
+            StringComparer.OrdinalIgnoreCase);
 
-        var isTrustedOrigin =
-            hasOrigin &&
-            (
-                string.Equals(
-                    origin,
-                    apiOrigin,
-                    StringComparison.OrdinalIgnoreCase)
-                ||
-                _allowedOrigins.Contains(origin)
-            );
+        if (apiOrigin is not null)
+        {
+            trustedOrigins.Add(apiOrigin);
+        }
 
-        var isCrossSiteOrSameSite =
+        var hasOrigin = !string.IsNullOrWhiteSpace(origin);
+        var hasReferer = !string.IsNullOrWhiteSpace(referer);
+
+        // Origin takes precedence. Never fall back to Referer
+        // when an Origin header exists but is untrusted.
+        var requestOrigin = hasOrigin
+            ? TryGetOrigin(origin)
+            : hasReferer
+                ? TryGetOrigin(referer)
+                : null;
+
+        var isTrustedSource =
+            requestOrigin is not null &&
+            trustedOrigins.Contains(requestOrigin);
+
+        // Reject cross-site requests when no trusted source
+        // can be established.
+        var isCrossSite =
             fetchSite.Equals(
                 "cross-site",
-                StringComparison.OrdinalIgnoreCase)
-            ||
-            fetchSite.Equals(
-                "same-site",
                 StringComparison.OrdinalIgnoreCase);
 
-        var untrustedOrigin =
-            hasOrigin && !isTrustedOrigin;
+        var shouldReject =
+            !isTrustedSource ||
+            (isCrossSite && !hasOrigin && !hasReferer);
 
-        var untrustedFetch =
-            !hasOrigin && isCrossSiteOrSameSite;
-
-        if (untrustedOrigin || untrustedFetch)
+        if (shouldReject)
         {
             _logger.LogWarning(
                 "CSRF request rejected. " +
@@ -94,6 +105,23 @@ public sealed class AuthCsrfProtectionMiddleware
         }
 
         await _next(context);
+    }
+
+    private static string? TryGetOrigin(string value)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        if ((uri.Scheme != Uri.UriSchemeHttp &&
+             uri.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return null;
+        }
+
+        return uri.GetLeftPart(UriPartial.Authority);
     }
 
     private static bool IsSafeMethod(string method)

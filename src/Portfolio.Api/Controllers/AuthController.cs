@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-
+using Microsoft.AspNetCore.Hosting;
 using Portfolio.Application.Abstractions;
 using Portfolio.Application.Features.Auth;
 
@@ -24,13 +24,16 @@ public sealed class AuthController : ControllerBase
     private readonly IAuthService _authService;
 
     private readonly IValidator<LoginRequest> _loginValidator;
+    private readonly IWebHostEnvironment _environment;
 
     public AuthController(
         IAuthService authService,
-        IValidator<LoginRequest> loginValidator)
+        IValidator<LoginRequest> loginValidator,
+        IWebHostEnvironment environment)
     {
         _authService = authService;
         _loginValidator = loginValidator;
+        _environment = environment;
     }
 
     [AllowAnonymous]
@@ -182,7 +185,12 @@ public sealed class AuthController : ControllerBase
             new CookieOptions
             {
                 HttpOnly = true,
-                Secure = Request.IsHttps,
+                Secure =
+                    string.Equals(
+                        _environment.EnvironmentName,
+                        "Production",
+                        StringComparison.OrdinalIgnoreCase)
+                    || Request.IsHttps,
                 SameSite = SameSiteMode.Strict,
                 IsEssential = true,
                 Path = RefreshCookiePath,
@@ -197,7 +205,12 @@ public sealed class AuthController : ControllerBase
             new CookieOptions
             {
                 HttpOnly = true,
-                Secure = Request.IsHttps,
+                Secure =
+                    string.Equals(
+                        _environment.EnvironmentName,
+                        "Production",
+                        StringComparison.OrdinalIgnoreCase)
+                    || Request.IsHttps,
                 SameSite = SameSiteMode.Strict,
                 Path = RefreshCookiePath
             });

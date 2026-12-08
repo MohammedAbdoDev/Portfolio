@@ -107,6 +107,9 @@ public sealed class ProjectsApiTests
                 HandleCookies = true
             });
 
+        client.DefaultRequestHeaders.Add(
+            "Origin",
+            "http://localhost:5173");
         var loginResponse = await client.PostAsJsonAsync(
             "/api/auth/login",
             new
@@ -467,6 +470,10 @@ public sealed class ProjectsApiTests
 
         using var client = factory.CreateClient();
 
+        client.DefaultRequestHeaders.Add(
+            "Origin",
+            "http://localhost:5173");
+
         // Act
         using var response = await client.PostAsJsonAsync(
             "/api/auth/login",
@@ -506,6 +513,11 @@ public sealed class ProjectsApiTests
         using var factory = await CreateFactoryAsync();
         using var client = factory.CreateClient();
 
+        client.DefaultRequestHeaders.Add(
+            "Origin",
+            "http://localhost:5173");
+
+        // Act
         using var response = await client.PostAsJsonAsync(
             "/api/auth/login",
             new
