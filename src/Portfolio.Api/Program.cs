@@ -7,6 +7,8 @@ using Portfolio.Application.Features.Projects.Validators;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.DataProtection;
+using Portfolio.Application.Features.Contact;
+
 
 using Portfolio.Api.ExceptionHandling;
 using Portfolio.Api.Security;
@@ -77,13 +79,21 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 // Repositories
 // =====================================================
 
+// Repositories
+
 builder.Services.AddScoped<IProjectRepository, ProjectRepository>();
+
+builder.Services.AddScoped<
+    IContactMessageRepository,
+    ContactMessageRepository>();
 
 // =====================================================
 // Application Services
 // =====================================================
 
 builder.Services.AddScoped<ProjectService>();
+
+builder.Services.AddScoped<ContactMessageService>();
 
 builder.Services.AddScoped<
     IProjectQueryService,
@@ -354,6 +364,25 @@ builder.Services.AddRateLimiter(options =>
             type: "https://tools.ietf.org/html/rfc6585#section-4"
         ).ExecuteAsync(httpContext);
     };
+
+
+    // ---------------------------------------------
+    // Contact: 3 requests per IP per 10 minutes
+    // ---------------------------------------------
+
+    options.AddPolicy("contact-submit", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey:
+                httpContext.Connection.RemoteIpAddress?.ToString()
+                ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 3,
+                Window = TimeSpan.FromMinutes(10),
+                AutoReplenishment = true,
+                QueueLimit = 0
+            }));
+
 
 
 });

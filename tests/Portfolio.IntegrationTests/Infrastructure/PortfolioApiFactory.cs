@@ -1,15 +1,15 @@
 
 using System.Data.Common;
 
-using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-
 using Portfolio.Infrastructure.Persistence;
 
 namespace Portfolio.IntegrationTests.Infrastructure;
@@ -72,8 +72,12 @@ public sealed class PortfolioApiFactory
             // lifetime of the shared in-memory database.
             services.AddSingleton<SqliteConnection>(_ =>
             {
-                var connection = new SqliteConnection(
-                    _sqliteConnectionString!);
+                var connection = new SqliteConnection(_sqliteConnectionString);
+
+                connection.CreateFunction<string?, long>(
+                    "LEN",
+                    value => value?.Length ?? 0,
+                    isDeterministic: true);
 
                 connection.Open();
 
@@ -85,6 +89,9 @@ public sealed class PortfolioApiFactory
                 options =>
                 {
                     options.UseSqlite(_sqliteConnectionString!);
+
+                    options.AddInterceptors(
+                        new SqliteLenFunctionInterceptor());
                 });
         });
     }
@@ -100,5 +107,37 @@ public sealed class PortfolioApiFactory
             .GetRequiredService<ApplicationDbContext>();
 
         await context.Database.EnsureCreatedAsync();
+    }
+
+    private sealed class SqliteLenFunctionInterceptor
+        : DbConnectionInterceptor
+    {
+        private static void RegisterFunction(DbConnection connection)
+        {
+            if (connection is SqliteConnection sqliteConnection)
+            {
+                sqliteConnection.CreateFunction<string?, long>(
+                    "LEN",
+                    value => value?.Length ?? 0,
+                    isDeterministic: true);
+            }
+        }
+
+        public override void ConnectionOpened(
+            DbConnection connection,
+            ConnectionEndEventData eventData)
+        {
+            RegisterFunction(connection);
+        }
+
+        public override Task ConnectionOpenedAsync(
+            DbConnection connection,
+            ConnectionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            RegisterFunction(connection);
+
+            return Task.CompletedTask;
+        }
     }
 }

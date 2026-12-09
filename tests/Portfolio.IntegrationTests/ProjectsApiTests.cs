@@ -428,11 +428,14 @@ public sealed class ProjectsApiTests
 
 
 
+
     [Fact]
     public async Task Login_WithValidAdminCredentials_ReturnsAccessToken()
     {
         // Arrange
         using var factory = await CreateFactoryAsync();
+
+        const string email = "admin-login@example.com";
 
         using var scope = factory.Services.CreateScope();
 
@@ -442,14 +445,16 @@ public sealed class ProjectsApiTests
         var userManager = scope.ServiceProvider
             .GetRequiredService<UserManager<ApplicationUser>>();
 
-        var email = "login-admin@example.com";
+        var roleExists = await roleManager.RoleExistsAsync(
+            IdentitySeeder.AdminRole);
 
-        var role = IdentitySeeder.AdminRole;
+        if (!roleExists)
+        {
+            var roleResult = await roleManager.CreateAsync(
+                new IdentityRole<Guid>(IdentitySeeder.AdminRole));
 
-        var roleResult = await roleManager.CreateAsync(
-            new IdentityRole<Guid>(role));
-
-        Assert.True(roleResult.Succeeded);
+            Assert.True(roleResult.Succeeded);
+        }
 
         var user = new ApplicationUser
         {
@@ -464,7 +469,9 @@ public sealed class ProjectsApiTests
 
         Assert.True(createResult.Succeeded);
 
-        var addRoleResult = await userManager.AddToRoleAsync(user, role);
+        var addRoleResult = await userManager.AddToRoleAsync(
+            user,
+            IdentitySeeder.AdminRole);
 
         Assert.True(addRoleResult.Succeeded);
 
@@ -503,13 +510,14 @@ public sealed class ProjectsApiTests
         Assert.True(result.TryGetProperty("roles", out var roles));
 
         Assert.Contains(
-            "Admin",
+            IdentitySeeder.AdminRole,
             roles.EnumerateArray().Select(x => x.GetString()));
     }
 
     [Fact]
     public async Task Login_WithInvalidCredentials_ReturnsUnauthorized()
     {
+        // Arrange
         using var factory = await CreateFactoryAsync();
         using var client = factory.CreateClient();
 
@@ -526,6 +534,7 @@ public sealed class ProjectsApiTests
                 Password = "WrongPassword123!"
             });
 
+        // Assert
         Assert.Equal(
             HttpStatusCode.Unauthorized,
             response.StatusCode);
